@@ -1,0 +1,19 @@
+services:
+  blackbox-logger:
+    build: .
+    container_name: blackbox-logger
+    privileged: true
+    devices:
+      - /dev:/dev  # 모든 디바이스에 접근하여 USB 시리얼 감지 가능
+    volumes:
+      - ./data:/var/log/blackbox
+    command: >
+      python /app/logger.py
+      --auto-port
+      --device-id 3
+      --outdir /var/log/blackbox
+      --interval 1.0
+      --timeout 1.5
+      --roll-min 5
+      --symlink-current
+    restart: always

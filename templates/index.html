@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Blackbox Logger 제어판</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #f5f5f5; padding: 20px; }
+        .container { max-width: 1200px; margin: 0 auto; background: white; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); overflow: hidden; }
+        .header { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 20px; text-align: center; }
+        .header h1 { margin-bottom: 10px; }
+        .status-bar { background: #f8f9fa; padding: 15px; border-bottom: 1px solid #dee2e6; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; }
+        .status-item { display: flex; align-items: center; margin: 5px 10px; }
+        .status-indicator { width: 12px; height: 12px; border-radius: 50%; margin-right: 8px; }
+        .status-running { background: #28a745; }
+        .status-stopped { background: #dc3545; }
+        .status-warning { background: #ffc107; }
+        .main-content { display: grid; grid-template-columns: 1fr; gap: 20px; padding: 20px; }
+
+        .card { background: white; border: 1px solid #dee2e6; border-radius: 8px; }
+        .card-header { background: #f8f9fa; padding: 15px; border-bottom: 1px solid #dee2e6; font-weight: bold; }
+        .card-body { padding: 20px; }
+        .form-group { margin-bottom: 15px; }
+        .form-row { display: flex; gap: 15px; margin-bottom: 15px; }
+        .form-row .form-group { margin-bottom: 0; flex: 1; }
+        .form-row-last { display: flex; gap: 15px; align-items: end; margin-bottom: 15px; }
+        .form-row-last .form-group { margin-bottom: 0; flex: 1; }
+        .form-row-last .controls { margin-top: 0; }
+        .form-group label { display: block; margin-bottom: 5px; font-weight: 500; color: #333; }
+        .form-control { width: 100%; padding: 8px 12px; border: 1px solid #ddd; border-radius: 4px; font-size: 14px; }
+        .form-control:focus { outline: none; border-color: #667eea; box-shadow: 0 0 0 2px rgba(102, 126, 234, 0.25); }
+        .btn { padding: 10px 20px; border: none; border-radius: 4px; cursor: pointer; font-size: 14px; font-weight: 500; transition: all 0.2s; }
+        .btn-primary { background: #667eea; color: white; }
+        .btn-primary:hover { background: #5a67d8; }
+        .btn-success { background: #28a745; color: white; }
+        .btn-success:hover { background: #218838; }
+        .btn-danger { background: #dc3545; color: white; }
+        .btn-danger:hover { background: #c82333; }
+        .btn-warning { background: #ffc107; color: #212529; }
+        .btn-warning:hover { background: #e0a800; }
+        .data-table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        .data-table th, .data-table td { padding: 8px 12px; text-align: left; border-bottom: 1px solid #dee2e6; font-size: 12px; }
+        .data-table th { background: #f8f9fa; font-weight: 600; }
+        .data-table tbody tr:nth-child(even) { background: #f8f9fa; }
+        .data-table tbody tr:hover { background: #e9ecef; }
+        .controls { display: flex; gap: 10px; margin-top: 15px; flex-wrap: wrap; }
+        .toast { position: fixed; top: 20px; right: 20px; background: #333; color: white; padding: 15px 20px; border-radius: 5px; z-index: 1000; transform: translateX(400px); transition: transform 0.3s; }
+        .toast.show { transform: translateX(0); }
+        .toast.success { background: #28a745; }
+        .toast.error { background: #dc3545; }
+        .toast.warning { background: #ffc107; color: #212529; }
+        .refresh-indicator { display: inline-block; margin-left: 10px; opacity: 0; transition: opacity 0.3s; }
+        .refresh-indicator.active { opacity: 1; animation: spin 1s linear infinite; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        .connection-status { padding: 10px; border-radius: 5px; margin-bottom: 15px; }
+        .connection-connected { background: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+        .connection-disconnected { background: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+        .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin-bottom: 15px; }
+        .stat-item { text-align: center; padding: 10px; background: #f8f9fa; border-radius: 5px; }
+        .stat-value { font-size: 18px; font-weight: bold; color: #667eea; }
+        .stat-label { font-size: 12px; color: #666; margin-top: 5px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🛰️ Blackbox Serial Logger</h1>
+            <p>실시간 데이터 수집 및 모니터링 시스템</p>
+        </div>
+
+        <div class="status-bar">
+            <div class="status-item">
+                <div class="status-indicator" id="statusIndicator"></div>
+                <span id="statusText">연결 상태 확인 중...</span>
+            </div>
+            <div class="status-item">
+                <strong>포트:</strong> <span id="currentPort">{{ config.port or '감지 중...' }}</span>
+            </div>
+            <div class="status-item">
+                <strong>마지막 업데이트:</strong> <span id="lastUpdate">{{ status.last_update or '없음' }}</span>
+            </div>
+            <div class="status-item">
+                <strong>수신 건수:</strong> <span id="dataCount">{{ status.data_count or 0 }}</span>
+            </div>
+        </div>
+
+        <div class="main-content">
+            <!-- 설정 패널 -->
+            <div class="card">
+                <div class="card-header">⚙️ 시스템 설정</div>
+                <div class="card-body">
+                    <form id="configForm" onsubmit="return updateConfig(event);">
+                        <!-- 첫 번째 줄: 파일 생성 주기 + 저장 시작 시간 -->
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label for="rollMinutes">파일 생성 주기 (csv,vtt) - 분</label>
+                                <input type="number" id="rollMinutes" name="roll_minutes" class="form-control" 
+                                       value="{{ config.roll_minutes or 5 }}" min="1" max="60">
+                                <small style="color: #666;">{{ config.roll_minutes or 5 }}분마다 새 파일 생성</small>
+                            </div>
+                            <div class="form-group">
+                                <label for="saveStartTime">저장 시작 시간</label>
+                                <input type="time" id="saveStartTime" name="save_start_time" class="form-control" 
+                                       value="{{ config.save_start_time or '00:00' }}">
+                                <small style="color: #666;">매일 지정된 시간부터 로깅 시작</small>
+                            </div>
+                        </div>
+
+                        <!-- 두 번째 줄: 요청 간격 + VTT 파일 이동 경로 -->
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label for="interval">요청 간격 (초)</label>
+                                <input type="number" id="interval" name="interval" class="form-control" 
+                                       value="{{ config.interval or 1.0 }}" min="0.1" max="10.0" step="0.1">
+                                <small style="color: #666;">데이터 요청 주기</small>
+                            </div>
+                            <div class="form-group">
+                                <label for="vttMoveDir">VTT 파일 이동 경로 (선택사항)</label>
+                                <input type="text" id="vttMoveDir" name="vtt_move_dir" class="form-control" 
+                                       value="{{ config.vtt_move_dir or '' }}" 
+                                       placeholder="/home/user/video_subtitles">
+                                <small style="color: #666;">VTT 파일 생성 완료 시 이동할 폴더 경로</small>
+                            </div>
+                        </div>
+
+                        <!-- 세 번째 줄: 데이터베이스 URL + 설정 버튼들 -->
+                        <div class="form-row-last">
+                            <div class="form-group">
+                                <label for="dbUrl">데이터베이스 URL (선택사항)</label>
+                                <input type="text" id="dbUrl" name="db_url" class="form-control" 
+                                       value="{{ config.db_url or '' }}" 
+                                       placeholder="mysql://user:pass@localhost/dbname">
+                                <small style="color: #666;">예: mysql://user:password@localhost/blackbox_db</small>
+                            </div>
+                            <div class="controls">
+                                <button type="submit" class="btn btn-primary">설정 적용</button>
+                                <button type="button" class="btn btn-warning" onclick="restartLogger()">재시작</button>
+                                <button type="button" class="btn btn-success" onclick="scanPorts()">포트 스캔</button>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <!-- 실시간 데이터 모니터링 -->
+            <div class="card">
+                <div class="card-header">
+                    📊 실시간 데이터 (최근 20개 - 5초주기)
+                    <span class="refresh-indicator" id="refreshIndicator">🔄</span>
+                </div>
+                <div class="card-body">
+                    <div class="connection-status" id="connectionStatus">
+                        <strong>연결 상태:</strong> 확인 중...
+                    </div>
+
+
+
+                    <div style="overflow-x: auto;">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>장비 시간</th>
+                                    <th>위도</th>
+                                    <th>경도</th>
+                                    <th>속도</th>
+                                    <th>롤</th>
+                                    <th>피치</th>
+                                    <th>온도</th>
+                                    <th>습도</th>
+                                    <th>연기</th>
+                                    <th>TVOC</th>
+                                    <th>조업상태</th>
+                                    <th>양/투망</th>
+                                    <th>배터리</th>
+                                    <th>여유A</th>
+                                    <th>여유B</th>
+                                    <th>여유C</th>
+                                </tr>
+                            </thead>
+                            <tbody id="dataTableBody">
+                                <tr><td colspan="16" style="text-align: center; color: #666;">데이터 로딩 중...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div class="controls">
+                        <button type="button" class="btn btn-primary" onclick="refreshData()">새로고침</button>
+                        <button type="button" class="btn btn-success" onclick="exportData()">내보내기</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 전역 변수
+        let refreshInterval;
+        let isRefreshing = false;
+
+        // 페이지 로드 시 초기화
+        document.addEventListener('DOMContentLoaded', function() {
+            refreshData();
+            startAutoRefresh();
+        });
+
+        // 자동 새로고침 시작
+        function startAutoRefresh() {
+            refreshInterval = setInterval(function() {
+                if (!isRefreshing) {
+                    refreshData();
+                }
+            }, 5000); // 5초마다 갱신
+        }
+
+        // 설정 업데이트
+        function updateConfig(event) {
+            event.preventDefault();
+            const formData = new FormData(event.target);
+            const config = Object.fromEntries(formData.entries());
+
+            fetch('/api/config', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(config)
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    showToast('설정이 성공적으로 업데이트되었습니다.', 'success');
+                } else {
+                    showToast('설정 업데이트 실패: ' + data.message, 'error');
+                }
+            })
+            .catch(error => {
+                showToast('네트워크 오류: ' + error.message, 'error');
+            });
+        }
+
+        // 데이터 새로고침
+        function refreshData() {
+            if (isRefreshing) return;
+            isRefreshing = true;
+            
+            const indicator = document.getElementById('refreshIndicator');
+            indicator.classList.add('active');
+
+            fetch('/api/data')
+                .then(response => response.json())
+                .then(data => {
+                    updateDataTable(data.recent_data);
+                    updateStatus(data.status);
+                })
+                .catch(error => {
+                    console.error('데이터 갱신 오류:', error);
+                    showToast('데이터 갱신 실패: ' + error.message, 'error');
+                })
+                .finally(() => {
+                    isRefreshing = false;
+                    indicator.classList.remove('active');
+                });
+        }
+
+        // 데이터 테이블 업데이트
+        function updateDataTable(data) {
+            const tbody = document.getElementById('dataTableBody');
+            
+            if (!data || data.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="16" style="text-align: center; color: #666;">수신된 데이터가 없습니다.</td></tr>';
+                return;
+            }
+
+            tbody.innerHTML = data.map(row => `
+                <tr>
+                    <td>${row.device_time || '--'}</td>
+                    <td>${row.latitude ? row.latitude.toFixed(6) : '--'}</td>
+                    <td>${row.longitude ? row.longitude.toFixed(6) : '--'}</td>
+                    <td>${row.speed ? row.speed.toFixed(1) : '--'}</td>
+                    <td>${row.roll ? row.roll.toFixed(1) : '--'}</td>
+                    <td>${row.pitch ? row.pitch.toFixed(1) : '--'}</td>
+                    <td>${row.temperature ? row.temperature.toFixed(1) : '--'}</td>
+                    <td>${row.humidity ? row.humidity.toFixed(0) : '--'}</td>
+                    <td>${row.smoke ? row.smoke.toFixed(0) : '--'}</td>
+                    <td>${row.tvoc ? row.tvoc.toFixed(0) : '--'}</td>
+                    <td>${row.status ? row.status.toFixed(0) : '--'}</td>
+                    <td>${row.net_opt ? row.net_opt.toFixed(0) : '--'}</td>
+                    <td>${row.battery ? row.battery.toFixed(1) : '--'}</td>
+                    <td>${row.spareA ? row.spareA.toFixed(1) : '--'}</td>
+                    <td>${row.spareB ? row.spareB.toFixed(1) : '--'}</td>
+                    <td>${row.spareC ? row.spareC.toFixed(1) : '--'}</td>
+                </tr>
+            `).join('');
+        }
+
+        // 상태 업데이트
+        function updateStatus(status) {
+            const statusIndicator = document.getElementById('statusIndicator');
+            const statusText = document.getElementById('statusText');
+            const connectionStatus = document.getElementById('connectionStatus');
+            
+            document.getElementById('lastUpdate').textContent = status.last_update || '없음';
+            document.getElementById('dataCount').textContent = status.data_count || 0;
+            document.getElementById('currentPort').textContent = status.current_port || '감지 중...';
+
+            if (status.connected) {
+                statusIndicator.className = 'status-indicator status-running';
+                statusText.textContent = '정상 동작 중';
+                connectionStatus.className = 'connection-status connection-connected';
+                connectionStatus.innerHTML = '<strong>연결 상태:</strong> ✅ 연결됨 (' + status.current_port + ')';
+            } else {
+                statusIndicator.className = 'status-indicator status-stopped';
+                statusText.textContent = '연결 끊김';
+                connectionStatus.className = 'connection-status connection-disconnected';
+                connectionStatus.innerHTML = '<strong>연결 상태:</strong> ❌ 연결 끊김';
+            }
+        }
+
+
+
+        // 로거 재시작
+        function restartLogger() {
+            if (confirm('로거를 재시작하시겠습니까?')) {
+                fetch('/api/restart', { method: 'POST' })
+                    .then(response => response.json())
+                    .then(data => {
+                        if (data.success) {
+                            showToast('로거가 재시작되었습니다.', 'success');
+                        } else {
+                            showToast('재시작 실패: ' + data.message, 'error');
+                        }
+                    });
+            }
+        }
+
+        // 포트 스캔
+        function scanPorts() {
+            fetch('/api/scan-ports', { method: 'POST' })
+                .then(response => response.json())
+                .then(data => {
+                    showToast('포트 스캔 완료: ' + data.available_count + '개 포트 발견', 'success');
+                    if (data.recommended_port) {
+                        document.getElementById('currentPort').textContent = data.recommended_port;
+                    }
+                });
+        }
+
+        // 데이터 내보내기
+        function exportData() {
+            window.open('/api/export?format=csv', '_blank');
+            showToast('데이터 내보내기 시작됨', 'success');
+        }
+
+        // 토스트 메시지 표시
+        function showToast(message, type = 'success') {
+            const toast = document.createElement('div');
+            toast.className = `toast ${type} show`;
+            toast.textContent = message;
+            document.body.appendChild(toast);
+
+            setTimeout(() => {
+                toast.remove();
+            }, 5000);
+        }
+    </script>
+</body>
+</html>

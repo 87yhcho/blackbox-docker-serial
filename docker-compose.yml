@@ -7,9 +7,12 @@ services:
       - /dev:/dev  # 모든 디바이스에 접근하여 USB 시리얼 감지 가능
     volumes:
       - ./data:/var/log/blackbox
+    ports:
+      - "8080:8080"  # 웹 인터페이스 포트
     command: >
       python /app/logger.py
       --auto-port
+      --web-port 8080
       --device-id 3
       --outdir /var/log/blackbox
       --interval 1.0
